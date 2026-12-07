@@ -20,7 +20,7 @@
     background:var(--card2); color:var(--text); font-size:14px; font-family:inherit; }
   select:focus { outline:none; border-color:var(--accent); }
   /* 칩 입력 */
-  .chips { display:flex; flex-wrap:wrap; gap:8px; padding:10px; min-height:120px; align-content:flex-start;
+  .chips { display:flex; flex-wrap:wrap; gap:8px; padding:10px; min-height:120px; max-height:260px; overflow-y:auto; align-content:flex-start;
     border:1px solid var(--border); border-radius:10px; background:var(--card2); cursor:text; }
   .chips.focus { border-color:var(--accent); }
   .chip { display:inline-flex; align-items:center; gap:6px; max-width:100%; background:#252b45;
@@ -65,15 +65,15 @@
 <body>
 <div class="wrap">
   <h1>🎬 영상 줍줍</h1>
-  <p class="sub">tvcf.co.kr · 유튜브 · 인스타그램(릴스/게시물) 주소를 붙여넣으세요. 최대 10개까지 한 번에 받을 수 있어요.</p>
+  <p class="sub">tvcf.co.kr · 유튜브 · 인스타그램 · X(트위터) 등 주소를 붙여넣으세요. 최대 50개까지 차례로 받을 수 있어요.</p>
 
   <div class="card">
     <label>영상 주소 (붙여넣으면 자동으로 분리돼요 · Enter/쉼표로도 추가)</label>
     <div id="chips" class="chips">
-      <input id="chipInput" type="text" placeholder="tvcf.co.kr · youtu.be/... · instagram.com/reel/... 붙여넣기" />
+      <input id="chipInput" type="text" placeholder="tvcf.co.kr · youtu.be · instagram.com · x.com 주소 붙여넣기" />
     </div>
     <div class="bar">
-      <span id="count" class="count">0 / 10</span>
+      <span id="count" class="count">0 / 50</span>
       <span class="grow"></span>
       <button id="clearBtn" class="ghost">비우기</button>
       <button id="checkBtn">영상 확인</button>
@@ -101,6 +101,18 @@ const QLABEL = {
   "원본": "최고화질", "2160": "4K (2160p)", "1440": "QHD (1440p)",
   "1080": "FHD (1080p)", "720": "HD (720p)", "480": "480p", "360": "360p",
 };
+const MAX = 50; // 한 번에 받을 수 있는 최대 개수 (서버 MAX_URLS 와 같게 유지)
+
+// 서버(http://localhost:3000)를 통해 열었는지 확인. 파일로 바로 열면(file://, 미리보기) API 를 부를 수 없다.
+const SERVED = /^https?:$/.test(location.protocol);
+const NOT_SERVED_MSG = "이 화면은 파일 미리보기라 동작하지 않아요. '영상 줍줍' 앱을 실행하면 열리는 브라우저 창(http://localhost:3000)에서 사용하세요.";
+
+// API 호출 공통: 잘못 연 경우·서버가 꺼진 경우를 알아듣기 쉬운 문구로 바꾼다.
+async function api(path, opts) {
+  if (!SERVED) throw new Error(NOT_SERVED_MSG);
+  try { return await fetch(path, opts); }
+  catch { throw new Error("서버에 연결할 수 없어요. '영상 줍줍' 앱이 켜져 있는지 확인하세요."); }
+}
 let items = []; // {url,title,qualities}
 let urls = [];  // 입력된 URL 칩 목록
 
@@ -113,7 +125,7 @@ function splitTokens(s){ return s.split(/[\n\r,\s]+/).map(t => t.trim()).filter(
 function addTokens(tokens) {
   let added = 0;
   for (const t of tokens) {
-    if (urls.length >= 10) { setMsg("최대 10개까지만 추가할 수 있어요.", "err"); break; }
+    if (urls.length >= MAX) { setMsg(`최대 ${MAX}개까지만 추가할 수 있어요.`, "err"); break; }
     if (urls.includes(t)) { flashDup(t); continue; }
     urls.push(t); added++;
   }
@@ -139,8 +151,8 @@ function flashDup(u) {
 
 function updateCount() {
   const n = urls.length, c = $("count");
-  c.textContent = `${n} / 10`;
-  c.classList.toggle("over", n >= 10);
+  c.textContent = `${n} / ${MAX}`;
+  c.classList.toggle("over", n >= MAX);
   $("checkBtn").disabled = n === 0;
 }
 
@@ -171,14 +183,15 @@ $("clearBtn").addEventListener("click", () => { urls = []; renderChips(); chipIn
 $("checkBtn").addEventListener("click", check);
 $("dlAllBtn").addEventListener("click", downloadAll);
 updateCount();
+if (!SERVED) setMsg(NOT_SERVED_MSG, "err"); // 잘못 연 경우 처음부터 안내
 
 async function check() {
   const urls = parseUrls();
-  if (urls.length > 10) return setMsg("최대 10개까지만 가능합니다.", "err");
+  if (urls.length > MAX) return setMsg(`최대 ${MAX}개까지만 가능합니다.`, "err");
   setMsg(""); $("list").innerHTML = ""; $("actions").classList.remove("show");
   setBusy($("checkBtn"), true, "확인 중");
   try {
-    const r = await fetch("/api/batch-info", {
+    const r = await api("/api/batch-info", {
       method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({ urls }),
     });
@@ -255,7 +268,7 @@ async function downloadOne(i) {
   if (btn) btn.disabled = true;
   setSt("run", '<span class="spin"></span>변환 중');
   try {
-    const resp = await fetch(dlUrl(i));
+    const resp = await api(dlUrl(i));
     const ctype = resp.headers.get("content-type") || "";
     if (!resp.ok || ctype.includes("application/json")) {
       const e = await resp.json().catch(() => ({}));
@@ -268,9 +281,11 @@ async function downloadOne(i) {
     trigger(objUrl, name);
     setTimeout(() => URL.revokeObjectURL(objUrl), 60000);
     setSt("ok", "✓ 완료");
+    return true;
   } catch (e) {
     setSt("err", "✗ 실패");
     setMsg(`${items[i].title || items[i].url}: ${e.message}`, "err");
+    return false;
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -279,11 +294,17 @@ function safeName(s){ return String(s||"tvcf_video").replace(/[\/\\?%*:|"<>]/g,"
 
 async function downloadAll() {
   const oks = items.map((r,i)=>({r,i})).filter(x=>x.r.ok);
-  setBusy($("dlAllBtn"), true, "다운로드 중");
-  // 변환 부하를 고려해 순차 처리 (각 영상 변환 완료 후 다음으로)
-  for (const {i} of oks) await downloadOne(i);
+  let done = 0, okCnt = 0;
+  // 변환 부하를 고려해 순차 처리 (각 영상 변환 완료 후 다음으로). 하나가 실패해도 계속 진행.
+  for (const {i} of oks) {
+    setBusy($("dlAllBtn"), true, `다운로드 중 ${done + 1} / ${oks.length}`);
+    if (await downloadOne(i)) okCnt++;
+    done++;
+  }
   setBusy($("dlAllBtn"), false, "전체 다운로드");
-  setMsg(`${oks.length}개 처리 완료. 브라우저 다운로드 목록을 확인하세요.`, "ok");
+  const fail = oks.length - okCnt;
+  setMsg(`${okCnt}개 완료${fail ? `, ${fail}개 실패 (✗ 표시 항목은 개별 다운로드로 다시 시도)` : ""}. 브라우저 다운로드 목록을 확인하세요.`,
+    fail ? "err" : "ok");
 }
 
 function trigger(href, name) {

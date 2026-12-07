@@ -12,6 +12,13 @@ http.createServer(handler).listen(PORT, () => {
   if (isLocal && process.env.OPEN_BROWSER !== "0") openBrowser(urlStr);
 });
 
+// 종료 신호를 받으면 서버를 확실히 끝낸다.
+// Puppeteer(tvcf 용 헤드리스 크롬)가 SIGTERM 처리기를 등록하면 Node 의 기본 종료 동작이 꺼져서,
+// 크롬만 닫히고 서버는 남아 3000 포트를 계속 잡는 문제가 있었다 (맥 앱을 Dock 에서 종료할 때 발생).
+for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
+  process.on(sig, () => process.exit(0));
+}
+
 // OS 기본 브라우저로 자동 열기
 function openBrowser(u) {
   const cmd =
