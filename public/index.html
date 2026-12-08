@@ -185,6 +185,14 @@ $("dlAllBtn").addEventListener("click", downloadAll);
 updateCount();
 if (!SERVED) setMsg(NOT_SERVED_MSG, "err"); // 잘못 연 경우 처음부터 안내
 
+// 맥 앱(로컬 서버)과 연결 유지: 이 탭이 열려 있는 동안 앱이 켜져 있고, 탭을 모두 닫으면 앱이 스스로 종료된다.
+const CLOSED_MSG = "'영상 줍줍' 앱이 종료되어 연결이 끊겼어요. 다시 쓰려면 앱을 실행하세요.";
+if (SERVED && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
+  const alive = new EventSource("/api/alive"); // 끊기면 브라우저가 자동으로 다시 연결을 시도한다
+  alive.onerror = () => setMsg(CLOSED_MSG, "err");
+  alive.onopen = () => { if ($("msg").textContent === CLOSED_MSG) setMsg(""); };
+}
+
 async function check() {
   const urls = parseUrls();
   if (urls.length > MAX) return setMsg(`최대 ${MAX}개까지만 가능합니다.`, "err");
